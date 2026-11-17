@@ -5,3 +5,4 @@ dagshub
 dvc
 pathlib
 torch
+torchvision
