@@ -1,3 +1,20 @@
+"""
+351 DSP Final Project Machine Learning implementation:
+This project was aoestoeunteuo fill this in
+"""
+
+"""
+RUN THIS FILE to train the model.
+There are 3 arguments:
+-[c]onfig [filepath], path to the config file, default "config.json", file path is /351ML/[filepath]
+-[r]esume [filepath], path to latest checkpoint, default "None"
+-[d]evice [indices], indices of GPUs to enable, default "None"
+If you want to change hyperparameters, you can do it inside the config.json file
+If you add new hyperparameter settings, make sure to change the config.json file too
+So that whatever class can be initialized with said settings.
+"""
+
+
 import argparse
 import collections
 import torch
@@ -12,7 +29,7 @@ from utils import prepare_device
 
 
 # fix random seeds for reproducibility
-SEED = 123
+SEED = 351
 torch.manual_seed(SEED)
 torch.backends.cudnn.deterministic = True
 torch.backends.cudnn.benchmark = False
@@ -56,7 +73,7 @@ def main(config):
 
 if __name__ == '__main__':
     args = argparse.ArgumentParser(description='PyTorch Template')
-    args.add_argument('-c', '--config', default=None, type=str,
+    args.add_argument('-c', '--config', default='config.json', type=str,
                       help='config file path (default: None)')
     args.add_argument('-r', '--resume', default=None, type=str,
                       help='path to latest checkpoint (default: None)')
