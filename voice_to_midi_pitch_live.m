@@ -1,10 +1,10 @@
-function voice_to_midi_pitch_live()
+function voice_to_midi_pitch()
 %VOICE_TO_MIDI_PITCH_LIVE Real-time monophonic pitch detection from a microphone.
 %
 % Pipeline:
 %   microphone -> low-order Butterworth bandpass (causal SOS filtering)
 %   -> YIN -> causal Hampel filter (rolling window, in cents)
-%   -> hysteresis pitch/voicing state machine
+%   -> hysteresis pitch/voicing state machine -> quantization -> MIDI
 %
 % Displays three live panels:
 %   1) Spectrogram of the bandpass-filtered microphone signal
@@ -90,6 +90,7 @@ numSpecStored = 0;
 pitchTimes = zeros(0,1);
 yinHistory = zeros(0,1);
 hysteresisHistory = zeros(0,1);
+midiHistory = zeros(0,1);
 
 % Causal Hampel history, in cents
 hampelHistory = nan(0,1);
@@ -114,7 +115,7 @@ fig = figure( ...
     'CloseRequestFcn',@requestStop);
 setappdata(fig,'StopRequested',false);
 
-layout = tiledlayout(fig,3,1,'TileSpacing','compact','Padding','compact');
+layout = tiledlayout(fig,4,1,'TileSpacing','compact','Padding','compact');
 
 axSpec = nexttile(layout,1);
 initialSpec = nan(numFreqBins,2);
@@ -148,6 +149,16 @@ ylim(axFinal,[minF0 maxF0]);
 title(axFinal,'Final pitch after causal Hampel + hysteresis');
 xlabel(axFinal,'Time (s)');
 ylabel(axFinal,'Estimated f_0 (Hz)');
+
+axMIDI = nexttile(layout,4);
+hMIDI = plot(axMIDI,nan,nan,'-','LineWidth',1.4);
+grid(axMIDI,'on');
+set(axMIDI,'YScale', 'linear');
+xlim(axMIDI,[0 historySeconds]);
+ylim(axMIDI,[21 108]);
+title(axMIDI,'Quantized output');
+xlabel(axMIDI,'Time (s)');
+ylabel(axMIDI,'MIDI number');
 
 %% Real-time loop
 fprintf('Listening at %g Hz. Speak/sing into the selected microphone.\n',Fs);
@@ -217,9 +228,13 @@ while isgraphics(fig) && ~getappdata(fig,'StopRequested')
             voiceOnFrames,voiceOffFrames, ...
             pitchSwitchCents,switchConfirmFrames,switchToleranceCents);
 
+        % Quantize the predicted frequency
+        note_val = MIDI_quantize(finalHz);
+
         pitchTimes(end+1,1) = frameTime; %#ok<AGROW>
         yinHistory(end+1,1) = yinHzForPlot; %#ok<AGROW>
         hysteresisHistory(end+1,1) = finalHz; %#ok<AGROW>
+        midiHistory(end+1,1) = note_val; %#ok<AGROW>
 
         % Advance by one hop, retaining the overlap for the next YIN frame.
         sampleBuffer(1:hopSamples) = [];
@@ -256,13 +271,15 @@ while isgraphics(fig) && ~getappdata(fig,'StopRequested')
             tPlot = pitchTimes(keep);
             yinPlot = yinHistory(keep);
             finalPlot = hysteresisHistory(keep);
+            midiPlot = midiHistory(keep);
             set(hYin,'XData',tPlot,'YData',yinPlot);
             set(hFinal,'XData',tPlot,'YData',finalPlot);
+            set(hMIDI,'XData',tPlot,'YData',midiPlot);
             leftEdge = max(0,tNow-historySeconds);
             rightEdge = max(historySeconds,tNow);
             xlim(axSpec,[leftEdge rightEdge]);
             xlim(axYin,[leftEdge rightEdge]);
-            xlim(axFinal,[leftEdge rightEdge]);
+            xlim(axMIDI,[leftEdge rightEdge]);
         end
         drawnow;
     end
@@ -483,4 +500,45 @@ try
 catch
     % Ignore cleanup errors (for example, if setup failed before acquisition).
 end
+end
+
+%% ------------------------------------------------------------------------
+
+function [MIDI_num] = MIDI_quantize(frequency)
+    isNaNCheck = isnan(frequency);
+    if isNaNCheck
+        MIDI_num = NaN; % set to NaN show silence
+        return
+    end
+    % Global variables
+    miditable = readmatrix("note-frequency-chart-A440-all-88.csv");
+    midi_freq = miditable(:, 5);
+    midi_num = miditable(:, 1);
+
+    i=1;
+    while frequency > midi_freq(i)
+        i=i+1;
+    end
+    lower_f = midi_freq(i);
+    upper_f = midi_freq(i+1);
+
+    l_diff = frequency-lower_f;
+    h_diff = upper_f-frequency;
+    if l_diff<h_diff
+        MIDI_num = midi_num(i);
+        return;
+    end
+    if l_diff>h_diff
+        i = i+1;
+        MIDI_num = midi_num(i);
+        return;
+    end
+end
+
+function MIDI_send(midi_num, velocity)
+    midimsg('NoteOn', 2, midi_num, velocity)
+end
+
+function MIDI_off(midi_num)
+    midimsg('NoteOff', 2, midi_num, 0)
 end
