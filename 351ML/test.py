@@ -14,7 +14,7 @@ def main(config):
     # setup data_loader instances
     data_loader = getattr(module_data, config['data_loader']['type'])(
         config['data_loader']['args']['data_dir'],
-        batch_size=512,
+        batch_size=3,
         shuffle=False,
         validation_split=0.0,
         training=False,
@@ -52,6 +52,10 @@ def main(config):
             #
             # save sample images, or do something with output here
             #
+            print("prediction: ", torch.argmax(output, dim=1))
+            targetmax = torch.argmax(target.reshape(-1, 128), dim=-1)
+            print("target: ",  targetmax)
+            #print(torch.argmax(output[0]))
 
             # computing loss, metrics on test set
             loss = loss_fn(output, target)

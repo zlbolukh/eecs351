@@ -1,6 +1,6 @@
 """
 351 DSP Final Project Machine Learning implementation:
-This project was aoestoeunteuo fill this in
+This project was 
 """
 
 """

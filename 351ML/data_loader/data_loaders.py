@@ -1,8 +1,9 @@
 import torch
+from torch.utils.data import TensorDataset
 from torchvision import datasets, transforms
 from pathlib import Path 
 from base import BaseDataLoader
-from download import download_csd
+from download import download_csd, process_csd
 
 #TODO: delete this data loader later
 class MnistDataLoader(BaseDataLoader):
@@ -38,18 +39,23 @@ class MidiDataLoader(BaseDataLoader):
             If the data doesn't exist, download it, process it, and store it in self.dataset.
             Also, save the dataset with torch.save() for later.
     """
-    def __init__(self, data_dir, batch_size, shuffle=True, validation_split=0.0, num_workers=1):
+    def __init__(self, data_dir, batch_size, shuffle=True, validation_split=0.0, num_workers=1, training=True):
         
         self.data_dir = data_dir
+        self.training = training #doesn't do anything, could be used for train/test sets
 
         #check if data_dir + "CSD_dataset.pt" exists, if it does, load it with torch.load() and store it in self.dataset
         #if it doesn't exist, download the data, process it, and store it in self.dataset
         path = Path(self.data_dir) / "CSD_dataset.pt"
         
-        if path.exists():
-            self.dataset = torch.load(path)
-        else:
+        if not path.exists():
             zip_path = Path(self.data_dir) / "CSD.zip"
             download_csd(data_dir=self.data_dir, zip_path=zip_path)
+            process_csd(data_dir=self.data_dir)
+
+        raw_data = torch.load(path)
+        self.dataset = TensorDataset(raw_data[0], raw_data[1])
 
         super().__init__(self.dataset, batch_size, shuffle, validation_split, num_workers)
+
+

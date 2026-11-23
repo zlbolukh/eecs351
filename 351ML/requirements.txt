@@ -3,3 +3,7 @@ torchvision
 numpy
 tqdm
 tensorboard>=1.14
+requests
+zipfile
+pathlib
+pretty_midi
