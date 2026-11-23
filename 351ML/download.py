@@ -158,6 +158,39 @@ def process_csd_wav(data_dir=data_dir, sequence_length=100):
     return wav_data
 
 
+def process_single_wav(file_path, seconds_per_chunk=1/14, sr=22050, sequence_length=100):
+    y, sr = librosa.load(file_path, sr=sr)
+    n_fft = 2048
+    hop_length = 225
+    seconds_per_frame = hop_length / sr
+    D_complex = librosa.stft(y, n_fft=n_fft, hop_length=hop_length)
+
+    amin = 1e-05
+    dbmin = -100.0
+
+    D = librosa.amplitude_to_db(np.abs(D_complex), amin=amin, ref=1.0)
+
+    D_chunk = []
+    columns_per_chunk = int(seconds_per_chunk * sr // hop_length)
+    song_sequences = []
+    for j in range(0, len(D[0]), columns_per_chunk):
+        if j + columns_per_chunk >= len(D[0]):
+            D_chunk.append(np.full((D.shape[0], columns_per_chunk), dbmin))
+            D_chunk[-1][:, :D[:, j:].shape[1]] = D[:, j:]
+        else:
+            D_chunk.append(D[:, j:j+columns_per_chunk])
+
+        if len(D_chunk) == sequence_length:
+            song_sequences.append(D_chunk)
+            D_chunk = []
+
+    if(len(D_chunk) >= 30):
+        D_chunk.extend([np.full(D_chunk[0].shape, dbmin)] * (sequence_length - len(D_chunk)))
+        song_sequences.append(D_chunk)
+
+    return song_sequences
+
+
 def process_csd_midi(data_dir=data_dir):
     """
     Returns matching array of midi data (1 label per STFT data point).
