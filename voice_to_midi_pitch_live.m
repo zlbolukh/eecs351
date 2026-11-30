@@ -21,6 +21,8 @@ function voice_to_midi_pitch()
 % Tune the passband and f0 limits for the source you want to track.
 
 %% USER SETTINGS
+note_prev = NaN;
+
 Fs                  = 48000;       % Microphone sample rate (Hz)
 blockSize           = 720;         % Samples acquired per device read
 bandHz              = [70 1000];   % Butterworth passband (Hz)
@@ -228,8 +230,13 @@ while isgraphics(fig) && ~getappdata(fig,'StopRequested')
             voiceOnFrames,voiceOffFrames, ...
             pitchSwitchCents,switchConfirmFrames,switchToleranceCents);
 
-        % Quantize the predicted frequency
-        note_val = MIDI_quantize(finalHz);
+        % Quantize the predicted frequency and send
+        note_val = MIDI_quantize(finalHz, hState);
+        MIDI_send(note_val, note_prev, 70);
+        note_prev = note_val;
+
+        % Send to MIDI
+        
 
         pitchTimes(end+1,1) = frameTime; %#ok<AGROW>
         yinHistory(end+1,1) = yinHzForPlot; %#ok<AGROW>
@@ -504,9 +511,8 @@ end
 
 %% ------------------------------------------------------------------------
 
-function [MIDI_num] = MIDI_quantize(frequency)
-    isNaNCheck = isnan(frequency);
-    if isNaNCheck
+function [MIDI_num] = MIDI_quantize(frequency, state)
+    if ~state.active
         MIDI_num = NaN; % set to NaN show silence
         return
     end
@@ -535,10 +541,13 @@ function [MIDI_num] = MIDI_quantize(frequency)
     end
 end
 
-function MIDI_send(midi_num, velocity)
-    midimsg('NoteOn', 2, midi_num, velocity)
-end
-
-function MIDI_off(midi_num)
-    midimsg('NoteOff', 2, midi_num, 0)
+function MIDI_send(midi_num, midi_num_prev, velocity)
+    if ~isnan(midi_num_prev)
+        if isnan(midi_num)
+            midimsg('NoteOff', 2, midi_num_prev)
+        end
+        if midi_num~=midi_num_prev
+            midimsg('NoteOn', 2, midi_num, velocity)
+        end
+    end
 end
