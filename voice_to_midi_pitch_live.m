@@ -1,4 +1,4 @@
-function voice_to_midi_pitch()
+function voice_to_midi_pitch_live()
 %VOICE_TO_MIDI_PITCH_LIVE Real-time monophonic pitch detection from a microphone.
 %
 % Pipeline:
@@ -53,6 +53,10 @@ pitchSwitchCents    = 90;          % Candidate must move this far from current p
 switchConfirmFrames = 3;           % Consecutive consistent frames to accept a change
 switchToleranceCents= 55;          % Maximum spread allowed within switch confirmation
 
+% midi settings for audio output
+% using midi channel 2
+midiDeviceName = "";
+
 %% Validate settings
 assert(Fs > 2*bandHz(2), 'Sample rate must be greater than twice the upper band edge.');
 assert(minF0 > 0 && maxF0 > minF0, 'Require 0 < minF0 < maxF0.');
@@ -74,6 +78,25 @@ reader = audioDeviceReader( ...
     'NumChannels', 1);
 setup(reader);  % Keep one-time initialization out of the streaming loop
 readerCleanup = onCleanup(@() safeRelease(reader)); %#ok<NASGU>
+
+%% Open MIDI output for audio
+%using midi channel 2
+
+if strlength(string(midiDeviceName)) == 0
+    info = mididevinfo;
+    
+    if isempty(info.output)
+        error('no midi output devices found')
+    end
+
+    midiDeviceName = string(info.output(1).Name);
+    fprintf('Using MIDI output: %s\n', midiDeviceName);
+
+end
+
+midiDev = mididevice("Output", midiDeviceName);
+% Output corresponding MIDI note
+midiCleanup = onCleanup(@() midiAllNotesOff(midiDev, 2)); %#ok<NASGU>
 
 %% Analysis state
 sampleBuffer = zeros(0,1);
@@ -232,7 +255,8 @@ while isgraphics(fig) && ~getappdata(fig,'StopRequested')
 
         % Quantize the predicted frequency and send
         note_val = MIDI_quantize(finalHz, hState);
-        MIDI_send(note_val, note_prev, 70);
+        %MIDI_send(note_val, note_prev, 70);
+        MIDI_send(midiDev, note_val, note_prev, 70, 2)
         note_prev = note_val;
 
         % Send to MIDI
@@ -285,6 +309,7 @@ while isgraphics(fig) && ~getappdata(fig,'StopRequested')
             leftEdge = max(0,tNow-historySeconds);
             rightEdge = max(historySeconds,tNow);
             xlim(axSpec,[leftEdge rightEdge]);
+            xlim(axFinal, [leftEdge rightEdge]);
             xlim(axYin,[leftEdge rightEdge]);
             xlim(axMIDI,[leftEdge rightEdge]);
         end
@@ -297,6 +322,7 @@ if isgraphics(fig)
 end
 % Explicitly release the microphone before returning to the MATLAB prompt.
 clear readerCleanup;
+clear midiCleanup;
 fprintf('Stopped. Audio-device overruns reported: %d samples.\n',totalOverrun);
 end
 
@@ -516,6 +542,8 @@ function [MIDI_num] = MIDI_quantize(frequency, state)
         MIDI_num = NaN; % set to NaN show silence
         return
     end
+
+    %{
     % Global variables
     miditable = readmatrix("note-frequency-chart-A440-all-88.csv");
     midi_freq = miditable(:, 5);
@@ -539,15 +567,53 @@ function [MIDI_num] = MIDI_quantize(frequency, state)
         MIDI_num = midi_num(i);
         return;
     end
+    %}
+
+    if ~isfinite(frequency) || frequency <= 0
+        MIDI_num = NaN;
+        return
+    end
+
+    MIDI_num = round(69 + 12 * log2(frequency/440));
+    MIDI_num = max(0, min(127, MIDI_num));
+
 end
 
+function MIDI_send(dev, midi_num, midi_num_prev, velocity, channel)
+    prevOn = ~isnan(midi_num_prev);
+    nowOn = ~isnan(midi_num);
+    changedNote = (prevOn ~= nowOn) || (prevOn && nowOn && midi_num ~= midi_num_prev);
+
+    if ~changedNote
+        return
+    end
+
+    if prevOn
+        midisend(dev, midimsg('NoteOff', channel, midi_num_prev, 0));
+    end
+
+    if nowOn
+        midisend(dev, midimsg('NoteOn', channel, midi_num, velocity));
+    end
+
+end
+
+%{
 function MIDI_send(midi_num, midi_num_prev, velocity)
     if ~isnan(midi_num_prev)
         if isnan(midi_num)
-            midimsg('NoteOff', 2, midi_num_prev)
+            midimsg('NoteOff', 2, midi_num_prev, 0)
         end
         if midi_num~=midi_num_prev
             midimsg('NoteOn', 2, midi_num, velocity)
         end
+    end
+end
+%}
+
+function midiAllNotesOff(dev, channel)
+    try
+        midisend(dev, midimsg('ControlChange', channel, 123, 0));
+    catch
     end
 end
