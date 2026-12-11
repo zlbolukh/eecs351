@@ -40,18 +40,18 @@ historySeconds      = 6;           % Rolling plot duration
 plotEveryBlocks     = 6;           % Refresh figures every N device reads
 
 % Causal Hampel filter. Values are stored in cents = 1200*log2(f/1 Hz).
-hampelWindowFrames  = 6;           % Includes current frame; ~70 ms at 10 ms hop
+hampelWindowFrames  = 8;           % Includes current frame; ~70 ms at 10 ms hop
 hampelSigma         = 3.0;
-hampelFloorCents    = 80;          % Prevents zero-MAD from rejecting every change
+hampelFloorCents    = 55;          % Prevents zero-MAD from rejecting every change
 
 % Hysteresis / note-transition settings.
 voiceOnConfidence   = 0.80;        % Enter voiced state above this confidence
-voiceOffConfidence  = 0.65;        % Leave voiced state below this confidence
+voiceOffConfidence  = 0.75;        % Leave voiced state below this confidence
 voiceOnFrames       = 2;           % Consecutive frames to begin voicing
 voiceOffFrames      = 3;           % Consecutive frames to end voicing
 pitchSwitchCents    = 90;          % Candidate must move this far from current pitch ref
-switchConfirmFrames = 3;           % Consecutive consistent frames to accept a change
-switchToleranceCents= 55;          % Maximum spread allowed within switch confirmation
+switchConfirmFrames = 10;           % Consecutive consistent frames to accept a change
+switchToleranceCents= 85;          % Maximum spread allowed within switch confirmation
 
 % midi settings for audio output
 % using midi channel 2
@@ -80,7 +80,7 @@ setup(reader);  % Keep one-time initialization out of the streaming loop
 readerCleanup = onCleanup(@() safeRelease(reader)); %#ok<NASGU>
 
 %% Open MIDI output for audio
-%using midi channel 2
+%using loopMIDI port
 
 if strlength(string(midiDeviceName)) == 0
     info = mididevinfo;
@@ -89,7 +89,7 @@ if strlength(string(midiDeviceName)) == 0
         error('no midi output devices found')
     end
 
-    midiDeviceName = string(info.output(1).Name);
+    midiDeviceName = string(info.output(3).Name);
     fprintf('Using MIDI output: %s\n', midiDeviceName);
 
 end
@@ -210,6 +210,8 @@ while isgraphics(fig) && ~getappdata(fig,'StopRequested')
     % Process every complete overlapping analysis frame currently available.
     while numel(sampleBuffer) >= frameLength
         frame = sampleBuffer(1:frameLength);
+        signalRMS = sqrt(mean(frame.^2));
+        levelDbFS = 20*log10(max(signalRMS, eps));
 
         % STFT column for the first (audio spectrogram) panel.
         X = fft(frame.*specWindow,nfftSpec);
@@ -255,12 +257,19 @@ while isgraphics(fig) && ~getappdata(fig,'StopRequested')
 
         % Quantize the predicted frequency and send
         note_val = MIDI_quantize(finalHz, hState);
-        %MIDI_send(note_val, note_prev, 70);
-        MIDI_send(midiDev, note_val, note_prev, 70, 2)
-        note_prev = note_val;
 
-        % Send to MIDI
-        
+        % Compute loudness
+        if levelDbFS<-50
+            note_velo = 30;
+        else
+            % shift velocity range to roughly 30-120 to
+            % allow for wider range of dynamics
+            note_velo = 30+1.8*(levelDbFS+50);
+        end
+        note_velo = round(note_velo, 0);
+
+        MIDI_send(midiDev, note_val, note_prev, note_velo, 1)
+        note_prev = note_val;     
 
         pitchTimes(end+1,1) = frameTime; %#ok<AGROW>
         yinHistory(end+1,1) = yinHzForPlot; %#ok<AGROW>
@@ -543,32 +552,6 @@ function [MIDI_num] = MIDI_quantize(frequency, state)
         return
     end
 
-    %{
-    % Global variables
-    miditable = readmatrix("note-frequency-chart-A440-all-88.csv");
-    midi_freq = miditable(:, 5);
-    midi_num = miditable(:, 1);
-
-    i=1;
-    while frequency > midi_freq(i)
-        i=i+1;
-    end
-    lower_f = midi_freq(i);
-    upper_f = midi_freq(i+1);
-
-    l_diff = frequency-lower_f;
-    h_diff = upper_f-frequency;
-    if l_diff<h_diff
-        MIDI_num = midi_num(i);
-        return;
-    end
-    if l_diff>h_diff
-        i = i+1;
-        MIDI_num = midi_num(i);
-        return;
-    end
-    %}
-
     if ~isfinite(frequency) || frequency <= 0
         MIDI_num = NaN;
         return
@@ -597,19 +580,6 @@ function MIDI_send(dev, midi_num, midi_num_prev, velocity, channel)
     end
 
 end
-
-%{
-function MIDI_send(midi_num, midi_num_prev, velocity)
-    if ~isnan(midi_num_prev)
-        if isnan(midi_num)
-            midimsg('NoteOff', 2, midi_num_prev, 0)
-        end
-        if midi_num~=midi_num_prev
-            midimsg('NoteOn', 2, midi_num, velocity)
-        end
-    end
-end
-%}
 
 function midiAllNotesOff(dev, channel)
     try
