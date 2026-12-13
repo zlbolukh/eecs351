@@ -1,8 +1,0 @@
-librosa
-matplotlib
-numpy
-dagshub
-dvc
-pathlib
-torch
-torchvision
