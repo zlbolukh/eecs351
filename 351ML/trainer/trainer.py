@@ -51,14 +51,18 @@ class Trainer(BaseTrainer):
 
             self.writer.set_step((epoch - 1) * self.len_epoch + batch_idx)
             self.train_metrics.update('loss', loss.item())
+            batch_metrics = {}
             for met in self.metric_ftns:
-                self.train_metrics.update(met.__name__, met(output, target))
+                batch_metrics[met.__name__] = met(output, target)
+                self.train_metrics.update(met.__name__, batch_metrics[met.__name__])
 
             if batch_idx % self.log_step == 0:
-                self.logger.debug('Train Epoch: {} {} Loss: {:.6f}'.format(
+                metric_text = ''.join(' {}: {:.4f}'.format(k, v) for k, v in batch_metrics.items())
+                self.logger.info('Train Epoch: {} {} Loss: {:.6f}{}'.format(
                     epoch,
                     self._progress(batch_idx),
-                    loss.item()))
+                    loss.item(),
+                    metric_text))
                 #self.writer.add_image('input', make_grid(data.cpu(), nrow=8, normalize=True))
 
             if batch_idx == self.len_epoch:

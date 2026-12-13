@@ -7,3 +7,6 @@ requests
 zipfile
 pathlib
 pretty_midi
+mido
+sounddevice
+python-rtmidi

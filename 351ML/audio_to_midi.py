@@ -39,7 +39,9 @@ def main(config):
 
     #read data from file
 
-    file_path = "data/CSD/korean/wav/kr003b.wav"
+    #file_path = "data/CSD/korean/wav/kr003b.wav"
+    file_path = "eecs351-test2-audio.wav"
+    file_name = file_path.split('/')[-1].split('.')[0]
     wav_data = process_single_wav(file_path)
     # convert wav_data to torch tensor
     wav_data = np.array(wav_data, dtype=np.float32)
@@ -49,9 +51,9 @@ def main(config):
     print(wav_data.shape)
     sequences = []
     with torch.no_grad():
-        for i, data in enumerate(tqdm([wav_data])):
+        for i, data in enumerate(tqdm(wav_data)):
             data = data.to(device)
-            output = model(data)
+            output = model(torch.unsqueeze(data, 0))
 
             #
             # save sample images, or do something with output here
@@ -61,6 +63,7 @@ def main(config):
             print(pred)
             sequences.append(pred)
             print(pred)
+    sequences = torch.cat(sequences, dim=0)
     # convert sequences to MIDI file
 
     midi = pretty_midi.PrettyMIDI()
@@ -76,7 +79,7 @@ def main(config):
     #       set ongoing_note to True and note_start to current time
     #   else:
     #       set ongoing_note to False
-    for i, note_number in enumerate(sequences[0]):
+    for i, note_number in enumerate(sequences):
         print("processing note", note_number, "at step", i)
         if note_number != last_note:
             if ongoing_note:
@@ -110,7 +113,7 @@ def main(config):
     piano_roll = midi.get_piano_roll()
     plt.imshow(piano_roll, aspect='auto', origin='lower')
     plt.show()
-    midi.write('output.mid')
+    midi.write(f'zmidifiles/{file_name}.mid')
 
 
 
